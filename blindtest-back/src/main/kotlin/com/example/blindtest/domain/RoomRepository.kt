@@ -4,11 +4,7 @@ interface RoomRepository {
 
     fun save(room: Room)
 
-    fun findById(id: String): Room?
+    fun findByCode(code: String): Room?
 
-    fun findAll(): List<Room>
-
-    fun deleteById(id: String)
-
-    fun update(room: Room)
+    fun count(): Int
 }

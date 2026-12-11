@@ -1,97 +1,116 @@
-# Blind Test Application
+# Blind Test
 
-An interactive application designed for conducting blind tests, allowing a host to manage rooms and guests to join and participate. This is the initial version, using an in-memory collection for persistence. The application is built with a Kotlin backend and a Next.js frontend.
+A party game for Christmas: the host plays songs on a speaker, guests buzz on their phones, and the first one to buzz has to name the song.
 
----
+- The **host** logs in at `/host` with a password, creates a room and gets a 4-letter code (e.g. `XMAS`).
+- **Guests** open the site, type the code and their name, and get a big **BUZZ** button. No account needed.
+- Every screen updates live (Server-Sent Events): the first buzz locks all buzzers, the host marks the answer
+  **correct** (+1 point, song over) or **wrong** (that guest is out for this song, buzzers reopen for everyone else).
+- The host can skip a song, fix scores with +/−, and remove players.
 
-## Features
+The music itself is played by the host (Spotify, YouTube, …); the site only handles the buzzers and the scores.
 
-### Backend
-- **Create Room**: Hosts can create rooms.
-- **Join Room**: Guests can join a specific room.
-- **Raise Hand**: Guests can raise their hands.
-- **Fetch Raised Hands**: Hosts can view raised hands in a room.
-- **Clear Raised Hands**: Hosts can clear the raised hands list.
-
-### Frontend
-- User-friendly interface for hosts and guests to interact with the backend.
-- Built with React (Next.js) for modern and dynamic user experiences.
+Everything is kept in memory: restarting the server ends all games. That is fine for a party, but don't restart in the middle of one.
 
 ---
 
-## Getting Started
+## How it works
 
-### Prerequisites
-- **Java**: Version 17 or higher (backend uses Kotlin)
-- **Node.js**: Version 18 or higher (for Next.js frontend)
-- **npm**: Version 8 or higher
+| Part | Tech | Folder |
+|---|---|---|
+| Backend: game rules, API, live updates | Kotlin, Spring Boot 3, Java 17 | `blindtest-back` |
+| Frontend: join page, guest buzzer, host dashboard | Next.js 15 (static export), React 19 | `blindtest-front` |
 
----
+In production the frontend is built to static files and served **by the backend**, so the whole game is one web service
+(see the `Dockerfile`).
 
-### Running the Application Locally
+### Pages
+- `/` join a room (a link like `/?code=XMAS` fills in the code)
+- `/play` the guest's buzzer
+- `/host` host login and dashboard
 
-#### Backend
-1. Navigate to the backend directory: `cd blindtest-back`.
-2. Run the Spring Boot application: `./gradlew bootRun`.  
-   The backend server will start on `http://localhost:7070`.
+### API (all under `/api`)
+| Method | Path | Who | What |
+|---|---|---|---|
+| POST | `/host/login` `{password}` | host | returns a host token |
+| POST | `/rooms` | host | create a room |
+| GET | `/rooms/{code}/host` | host | room state, checks you own it |
+| POST | `/rooms/{code}/round/next` | host | start the first / next song |
+| POST | `/rooms/{code}/round/correct` | host | the player who buzzed was right |
+| POST | `/rooms/{code}/round/wrong` | host | they were wrong, reopen buzzers |
+| POST | `/rooms/{code}/round/skip` | host | nobody found it, end the song |
+| POST | `/rooms/{code}/players/{id}/score` `{delta}` | host | add or remove points |
+| DELETE | `/rooms/{code}/players/{id}` | host | remove a player |
+| POST | `/rooms/{code}/players` `{name}` | guest | join, returns a player token |
+| GET | `/rooms/{code}/me` | guest | check the player token is still valid |
+| POST | `/rooms/{code}/buzz` | guest | buzz |
+| GET | `/rooms/{code}` | anyone | room state |
+| GET | `/rooms/{code}/events` | anyone | live room state (Server-Sent Events) |
+| GET | `/health` | anyone | for the hosting platform's health check |
 
-#### Frontend
-1. Navigate to the frontend directory: `cd blindtest-front`.
-2. Install dependencies: `npm install`.
-3. Start the development server: `npm run dev`.  
-   The frontend server will start on `http://localhost:4000`.
-
----
-
-## Usage
-
-### Accessing the Application
-1. Open the frontend in your browser: `http://localhost:4000`.
-2. Use the frontend interface to interact with the backend:
-   - Create rooms
-   - Join rooms as guests
-   - Raise hands and clear them
-
-### API Endpoints (Backend)
-- `POST /private/v1/rooms?id={roomId}`: Create a room.
-- `POST /private/v1/rooms/{roomId}/join`: Join a room.
-- `POST /private/v1/rooms/{roomId}/raise-hand/{guestId}`: Raise hand.
-- `GET /private/v1/rooms/{roomId}/raised-hands`: Fetch raised hands.
-- `DELETE /private/v1/rooms/{roomId}/raised-hands`: Clear raised hands.
+Host calls send the token in the `X-Host-Token` header, guest calls in `X-Player-Token`.
 
 ---
 
-## Current Limitations
-- **Persistence**: Data is stored in memory and resets when the application restarts.
-- **Database**: A PostgreSQL database will be added in future versions for persistent storage.
+## Running locally
+
+Prerequisites: **Java 17+** and **Node.js 18.18+**.
+
+**Backend** (port 7070). The host password is `christmas` locally, unless you set `HOST_PASSWORD`.
+If your `JAVA_HOME` points to an older Java, set it to a JDK 17 first.
+```powershell
+cd blindtest-back
+.\gradlew.bat bootRun
+```
+
+**Frontend** (port 4000), in a second terminal:
+```powershell
+cd blindtest-front
+npm install
+npm run dev
+```
+Open http://localhost:4000 (guests) and http://localhost:4000/host (host).
+Tip: to try several guests on one computer, use different browsers or private windows: each browser remembers one player.
+
+**Tests**
+```powershell
+cd blindtest-back
+.\gradlew.bat test
+```
+
+**Production build, without Docker** (what the Dockerfile does):
+```powershell
+cd blindtest-front; npm run build; cd ..
+Copy-Item -Recurse blindtest-front\out blindtest-back\src\main\resources\static
+cd blindtest-back; .\gradlew.bat bootJar
+$env:HOST_PASSWORD = "pick-a-password"; java -jar build\libs\blindtest-0.0.1-SNAPSHOT.jar
+```
+The app refuses to start without `HOST_PASSWORD`, so a public site never runs with a default password.
 
 ---
 
-## Technology Stack
-- **Backend**: Kotlin, Spring Boot
-- **Frontend**: React (Next.js)
+## Deploying to Render (free)
+
+The repository contains a `Dockerfile` and a Render Blueprint (`render.yaml`).
+
+1. Push this repository to GitHub.
+2. Sign up at https://render.com (you can sign in with GitHub).
+3. In the Render dashboard choose **New → Blueprint**, pick this repository and confirm.
+4. Render asks for `HOST_PASSWORD`: choose the password the host will use.
+5. Wait for the first build (a few minutes). Your site is at `https://blindtest-xxxx.onrender.com`.
+
+Every push to the main branch redeploys automatically.
+
+**Free plan limits:** the service goes to sleep after 15 minutes without visitors and takes about a minute to
+wake up on the next visit. Open the site a few minutes before the game starts. A redeploy or a sleep ends running games.
 
 ---
 
-## Future Improvements
-- Integrate PostgreSQL for data persistence.
-- Add authentication for hosts and guests.
-- Enhance the UI with modern design frameworks (e.g., Tailwind CSS, Material-UI).
-- Add real-time functionality using WebSockets.
-
----
-
-## Contributing
-Contributions are welcome! Please create a new branch for your feature or bug fix and submit a pull request.
-
----
+## Ideas for later
+- Keep rooms in a database (PostgreSQL) so they survive restarts.
+- A QR code on the host screen for guests to scan.
+- Teams.
+- A big-screen view to show the scoreboard on a TV.
 
 ## License
-This project is open-source and available under the [MIT License](LICENSE).
-
----
-
-## Acknowledgments
-- [Spring Boot](https://spring.io/projects/spring-boot)
-- [Next.js](https://nextjs.org/)
-- [React](https://reactjs.org/)
+[MIT](LICENSE)

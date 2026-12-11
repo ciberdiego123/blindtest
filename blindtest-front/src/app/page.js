@@ -1,116 +1,101 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, storage, PLAYER_KEY } from "@/lib/api";
 
-export default function Home() {
-  const [roomId, setRoomId] = useState("");
-  const [guestId, setGuestId] = useState("");
-  const [raisedHands, setRaisedHands] = useState([]);
-  const [message, setMessage] = useState("");
+export default function JoinPage() {
+  const router = useRouter();
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(null);
 
-  const apiBaseUrl = "http://localhost:7070/private/v1/rooms";
+  useEffect(() => {
+    // A shared link like /?code=XMAS fills in the room code
+    const fromLink = new URLSearchParams(window.location.search).get("code");
+    const player = storage.get(PLAYER_KEY);
+    if (fromLink) setCode(fromLink.toUpperCase());
+    if (player) {
+      setName(player.name);
+      if (!fromLink || fromLink.toUpperCase() === player.code) setSaved(player);
+    }
+  }, []);
 
-  const createRoom = async () => {
+  const join = async (event) => {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    const roomCode = code.trim().toUpperCase();
     try {
-      const response = await fetch(`${apiBaseUrl}?id=${roomId}`, {
+      const player = await api(`/rooms/${roomCode}/players`, {
         method: "POST",
+        body: { name },
       });
-      const data = await response.text();
-      setMessage(data);
-    } catch (error) {
-      setMessage("Error creating room");
-    }
-  };
-
-  const joinRoom = async () => {
-    try {
-      const response = await fetch(`${apiBaseUrl}/${roomId}/join`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(guestId),
-      });
-      const data = await response.text();
-      setMessage(data);
-    } catch (error) {
-      setMessage("Error joining room");
-    }
-  };
-
-  const raiseHand = async () => {
-    try {
-      const response = await fetch(`${apiBaseUrl}/${roomId}/raise-hand/${guestId}`, {
-        method: "POST",
-      });
-      const data = await response.text();
-      setMessage(data);
-    } catch (error) {
-      setMessage("Error raising hand");
-    }
-  };
-
-  const fetchRaisedHands = async () => {
-    try {
-      const response = await fetch(`${apiBaseUrl}/${roomId}/raised-hands`);
-      const data = await response.json();
-      setRaisedHands(data);
-    } catch (error) {
-      setMessage("Error fetching raised hands");
-    }
-  };
-
-  const clearRaisedHands = async () => {
-    try {
-      const response = await fetch(`${apiBaseUrl}/${roomId}/raised-hands`, {
-        method: "DELETE",
-      });
-      const data = await response.text();
-      setMessage(data);
-    } catch (error) {
-      setMessage("Error clearing raised hands");
+      storage.set(PLAYER_KEY, { ...player, code: roomCode });
+      router.push("/play");
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
     }
   };
 
   return (
-      <div style={{ padding: "20px" }}>
-        <h1>Blind Test App</h1>
+    <main className="narrow">
+      <div className="brand">
+        <span aria-hidden>🎄</span>
         <div>
-          <input
-              type="text"
-              placeholder="Room ID"
-              value={roomId}
-              onChange={(e) => setRoomId(e.target.value)}
-              style={{ marginRight: "10px" }}
-          />
-          <input
-              type="text"
-              placeholder="Guest ID"
-              value={guestId}
-              onChange={(e) => setGuestId(e.target.value)}
-          />
-        </div>
-        <div style={{ marginTop: "20px" }}>
-          <button onClick={createRoom}>Create Room</button>
-          <button onClick={joinRoom}>Join Room</button>
-          <button onClick={raiseHand}>Raise Hand</button>
-          <button onClick={fetchRaisedHands}>Get Raised Hands</button>
-          <button onClick={clearRaisedHands}>Clear Raised Hands</button>
-        </div>
-        <div style={{ marginTop: "20px" }}>
-          <h2>Message:</h2>
-          <p>{message}</p>
-        </div>
-        <div>
-          <h2>Raised Hands:</h2>
-          <ul>
-            {raisedHands.map((guest, index) => (
-                <li key={index}>
-                  {guest.name} - {guest.handRaiseTimestamp}
-                </li>
-            ))}
-          </ul>
+          <h1>Blind Test</h1>
+          <p className="subtitle">Hear the song. Buzz first. Name it.</p>
         </div>
       </div>
+
+      {saved && (
+        <div className="panel stack" style={{ marginBottom: 16 }}>
+          <p>
+            You are <strong>{saved.name}</strong> in room <strong>{saved.code}</strong>.
+          </p>
+          <button className="primary big" onClick={() => router.push("/play")}>
+            Back to my buzzer
+          </button>
+        </div>
+      )}
+
+      <form className="panel stack" onSubmit={join}>
+        <label>
+          Room code
+          <input
+            className="code-input"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            placeholder="ABCD"
+            maxLength={4}
+            autoCapitalize="characters"
+            autoComplete="off"
+            required
+          />
+        </label>
+        <label>
+          Your name
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Grandma"
+            maxLength={20}
+            autoComplete="nickname"
+            required
+          />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <button className="primary big" type="submit" disabled={busy}>
+          {busy ? "Joining…" : "Join the game"}
+        </button>
+      </form>
+
+      <p className="muted" style={{ marginTop: 20, textAlign: "center" }}>
+        Running the game? <a href="/host">Host login</a>
+      </p>
+    </main>
   );
 }

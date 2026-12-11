@@ -1,0 +1,9 @@
+**/node_modules
+**/.next
+**/out
+blindtest-back/.gradle
+blindtest-back/build
+blindtest-back/src/main/resources/static
+.git
+.idea
+.claude

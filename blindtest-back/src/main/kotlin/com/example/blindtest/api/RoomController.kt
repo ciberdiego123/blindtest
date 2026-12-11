@@ -1,41 +1,90 @@
 package com.example.blindtest.api
 
-import com.example.blindtest.domain.Guest
 import com.example.blindtest.domain.RoomService
-import org.springframework.http.ResponseEntity
+import com.example.blindtest.domain.RoomView
+import com.example.blindtest.infra.SseRoomEvents
 import org.springframework.web.bind.annotation.*
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
+
+private const val HOST = "X-Host-Token"
+private const val PLAYER = "X-Player-Token"
+
+data class LoginRequest(val password: String)
+data class LoginResponse(val token: String)
+data class JoinRequest(val name: String)
+data class JoinResponse(val playerId: String, val token: String, val name: String)
+data class ScoreRequest(val delta: Int)
 
 @RestController
-@RequestMapping("private/v1/rooms")
-class RoomController(private val roomService: RoomService) {
+@RequestMapping("/api")
+class RoomController(
+    private val rooms: RoomService,
+    private val events: SseRoomEvents,
+) {
+    /** Lets the hosting platform check the app is up. */
+    @GetMapping("/health")
+    fun health() = mapOf("status" to "ok")
 
-    @PostMapping
-    fun createRoom(@RequestParam id: String): ResponseEntity<String> {
-        roomService.createRoom(id)
-        return ResponseEntity.ok("Room created with ID: $id")
-    }
+    // ---- host ----
 
-    @GetMapping("/{id}/raised-hands")
-    fun getRaisedHands(@PathVariable id: String): ResponseEntity<List<Guest>> {
-        val raisedHands = roomService.getRaisedHands(id)
-        return ResponseEntity.ok(raisedHands)
-    }
+    @PostMapping("/host/login")
+    fun login(@RequestBody body: LoginRequest) = LoginResponse(rooms.login(body.password))
 
-    @PostMapping("/{id}/join")
-    fun joinRoom(@PathVariable id: String, @RequestBody guestId: String): ResponseEntity<String> {
-        roomService.joinRoom(id, guestId)
-        return ResponseEntity.ok("Guest ${guestId} joined room: $id")
-    }
+    @PostMapping("/rooms")
+    fun createRoom(@RequestHeader(HOST, required = false) host: String?): RoomView = rooms.createRoom(host)
 
-    @PostMapping("/{id}/raise-hand/{guestId}")
-    fun raiseHand(@PathVariable id: String, @PathVariable guestId: String): ResponseEntity<String> {
-        roomService.raiseHand(id, guestId)
-        return ResponseEntity.ok("Guest with ID: $guestId raised hand in room: $id")
-    }
+    @GetMapping("/rooms/{code}/host")
+    fun hostView(@PathVariable code: String, @RequestHeader(HOST, required = false) host: String?) =
+        rooms.hostView(code, host)
 
-    @DeleteMapping("/{id}/raised-hands")
-    fun clearRaisedHands(@PathVariable id: String): ResponseEntity<String> {
-        roomService.clearRaisedHands(id)
-        return ResponseEntity.ok("Raised hands cleared for room: $id")
-    }
+    @PostMapping("/rooms/{code}/round/next")
+    fun nextSong(@PathVariable code: String, @RequestHeader(HOST, required = false) host: String?) =
+        rooms.nextSong(code, host)
+
+    @PostMapping("/rooms/{code}/round/correct")
+    fun correct(@PathVariable code: String, @RequestHeader(HOST, required = false) host: String?) =
+        rooms.markCorrect(code, host)
+
+    @PostMapping("/rooms/{code}/round/wrong")
+    fun wrong(@PathVariable code: String, @RequestHeader(HOST, required = false) host: String?) =
+        rooms.markWrong(code, host)
+
+    @PostMapping("/rooms/{code}/round/skip")
+    fun skip(@PathVariable code: String, @RequestHeader(HOST, required = false) host: String?) =
+        rooms.skipSong(code, host)
+
+    @PostMapping("/rooms/{code}/players/{playerId}/score")
+    fun score(
+        @PathVariable code: String,
+        @PathVariable playerId: String,
+        @RequestHeader(HOST, required = false) host: String?,
+        @RequestBody body: ScoreRequest,
+    ) = rooms.adjustScore(code, host, playerId, body.delta)
+
+    @DeleteMapping("/rooms/{code}/players/{playerId}")
+    fun removePlayer(
+        @PathVariable code: String,
+        @PathVariable playerId: String,
+        @RequestHeader(HOST, required = false) host: String?,
+    ) = rooms.removePlayer(code, host, playerId)
+
+    // ---- guests ----
+
+    @GetMapping("/rooms/{code}")
+    fun view(@PathVariable code: String) = rooms.view(code)
+
+    @PostMapping("/rooms/{code}/players")
+    fun join(@PathVariable code: String, @RequestBody body: JoinRequest) =
+        rooms.join(code, body.name).let { JoinResponse(it.id, it.token, it.name) }
+
+    @GetMapping("/rooms/{code}/me")
+    fun me(@PathVariable code: String, @RequestHeader(PLAYER) player: String) =
+        rooms.me(code, player).let { JoinResponse(it.id, it.token, it.name) }
+
+    @PostMapping("/rooms/{code}/buzz")
+    fun buzz(@PathVariable code: String, @RequestHeader(PLAYER) player: String) = rooms.buzz(code, player)
+
+    /** Live updates: sends the room right away, then again after every change. */
+    @GetMapping("/rooms/{code}/events")
+    fun events(@PathVariable code: String): SseEmitter = events.subscribe(rooms.view(code))
 }

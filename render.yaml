@@ -1,0 +1,11 @@
+# Render Blueprint: creates the Blind Test web service from the Dockerfile.
+services:
+  - type: web
+    name: blindtest
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST_PASSWORD
+        sync: false # Render asks you for it when you create the service
