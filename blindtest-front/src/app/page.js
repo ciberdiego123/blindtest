@@ -11,12 +11,16 @@ export default function JoinPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(null);
+  const [ended, setEnded] = useState(false);
 
   useEffect(() => {
     // A shared link like /?code=XMAS fills in the room code
-    const fromLink = new URLSearchParams(window.location.search).get("code");
+    const params = new URLSearchParams(window.location.search);
+    const fromLink = params.get("code");
+    setEnded(params.has("ended"));
     const player = storage.get(PLAYER_KEY);
-    if (fromLink) setCode(fromLink.toUpperCase());
+    // After a restart the old code no longer works, so don't fill it in
+    if (fromLink && !params.has("ended")) setCode(fromLink.toUpperCase());
     if (player) {
       setName(player.name);
       if (!fromLink || fromLink.toUpperCase() === player.code) setSaved(player);
@@ -50,6 +54,12 @@ export default function JoinPage() {
           <p className="subtitle">Hear the song. Buzz first. Name it.</p>
         </div>
       </div>
+
+      {ended && (
+        <p className="notice">
+          This game has ended because the server restarted. Ask the host for the new room code.
+        </p>
+      )}
 
       {saved && (
         <div className="panel stack" style={{ marginBottom: 16 }}>

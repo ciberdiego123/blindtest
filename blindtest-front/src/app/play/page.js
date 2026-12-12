@@ -8,7 +8,11 @@ import { api, storage, useRoom, PLAYER_KEY } from "@/lib/api";
 export default function PlayPage() {
   const router = useRouter();
   const [me, setMe] = useState(null);
-  const [room, applyView, connected] = useRoom(me?.code);
+  const [room, applyView, connected] = useRoom(me?.code, () => {
+    // The room no longer exists (the server restarted): back to the join page
+    storage.remove(PLAYER_KEY);
+    router.replace(`/?code=${me.code}&ended=1`);
+  });
   const [error, setError] = useState("");
   const [pressing, setPressing] = useState(false);
 
@@ -21,10 +25,12 @@ export default function PlayPage() {
     // Make sure the server still knows us (rooms are lost when the server restarts)
     api(`/rooms/${player.code}/me`, { playerToken: player.token })
       .then(() => setMe(player))
-      .catch((e) => {
+      .catch(async (e) => {
         if (e.status === 404 || e.status === 403) {
           storage.remove(PLAYER_KEY);
-          router.replace(`/?code=${player.code}`);
+          // Either the room is gone (server restarted) or the host removed us from it
+          const roomExists = await api(`/rooms/${player.code}`).then(() => true, () => false);
+          router.replace(roomExists ? `/?code=${player.code}` : `/?code=${player.code}&ended=1`);
         } else {
           setMe(player); // network hiccup: try anyway, the stream will reconnect
         }
