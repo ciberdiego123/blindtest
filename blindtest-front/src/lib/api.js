@@ -35,15 +35,23 @@ export async function api(path, { method = "GET", body, hostToken, playerToken }
   return data;
 }
 
+const STREAM_RETRY_MS = 3000;
+
 /**
  * Live state of a room. Opens a Server-Sent Events stream and keeps the newest
  * version, so a slow response can never overwrite a newer update.
+ * Calls onGone() if the room no longer exists (e.g. the server restarted).
  * Returns [room, applyView, connected].
  */
-export function useRoom(code) {
+export function useRoom(code, onGone) {
   const [room, setRoom] = useState(null);
   const [connected, setConnected] = useState(false);
   const latest = useRef(-1);
+  const onGoneRef = useRef(onGone);
+
+  useEffect(() => {
+    onGoneRef.current = onGone;
+  });
 
   const apply = (view) => {
     if (!view || view.version < latest.current) return;
@@ -54,12 +62,45 @@ export function useRoom(code) {
   useEffect(() => {
     if (!code) return;
     latest.current = -1;
-    const source = new EventSource(`${API_BASE}/api/rooms/${code}/events`);
-    source.addEventListener("room", (event) => apply(JSON.parse(event.data)));
-    source.onopen = () => setConnected(true);
-    // The browser reconnects on its own; we only show that we're offline meanwhile
-    source.onerror = () => setConnected(false);
-    return () => source.close();
+    let source = null;
+    let retryTimer = null;
+    let stopped = false;
+
+    const retryLater = () => {
+      if (!stopped) retryTimer = setTimeout(connect, STREAM_RETRY_MS);
+    };
+
+    // The browser gave up on the stream: find out whether the room still exists
+    const checkRoom = async () => {
+      try {
+        await api(`/rooms/${code}`);
+        retryLater(); // the room is fine, the stream failed for another reason
+      } catch (e) {
+        if (stopped) return;
+        if (e.status === 404) onGoneRef.current?.();
+        else retryLater(); // server unreachable or restarting: try again soon
+      }
+    };
+
+    function connect() {
+      source = new EventSource(`${API_BASE}/api/rooms/${code}/events`);
+      source.addEventListener("room", (event) => apply(JSON.parse(event.data)));
+      source.onopen = () => setConnected(true);
+      source.onerror = () => {
+        setConnected(false);
+        // CONNECTING: the browser retries on its own after a network drop.
+        // CLOSED: it got an error response (like 404) and will never retry by itself.
+        if (source.readyState === EventSource.CLOSED) checkRoom();
+      };
+    }
+
+    connect();
+    return () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      source?.close();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
   return [room, apply, connected];
