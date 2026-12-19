@@ -3,6 +3,7 @@
 **/out
 blindtest-back/.gradle
 blindtest-back/build
+blindtest-back-rs/target
 blindtest-back/src/main/resources/static
 .git
 .idea
