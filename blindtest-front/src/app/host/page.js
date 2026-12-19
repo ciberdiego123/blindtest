@@ -6,6 +6,7 @@ import { api, storage, useRoom, HOST_KEY } from "@/lib/api";
 
 export default function HostPage() {
   const [session, setSession] = useState(undefined); // undefined = still loading
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     setSession(storage.get(HOST_KEY));
@@ -18,14 +19,19 @@ export default function HostPage() {
   };
 
   if (session === undefined) return null;
-  if (!session?.token) return <Login onLogin={(token) => save({ token })} />;
+  if (!session?.token) return <Login notice={notice} onLogin={(token) => { setNotice(""); save({ token }); }} />;
   if (!session.code) {
     return <CreateRoom session={session} onCreated={(code) => save({ ...session, code })} onLogout={() => save(null)} />;
   }
-  return <Dashboard session={session} onLeave={() => save({ token: session.token })} onLogout={() => save(null)} />;
+  // A room only disappears when the server restarts, and that also ends the host login
+  const roomGone = () => {
+    setNotice("This game has ended because the server restarted. Log in to start a new one.");
+    save(null);
+  };
+  return <Dashboard session={session} onLeave={() => save({ token: session.token })} onLogout={() => save(null)} onGone={roomGone} />;
 }
 
-function Login({ onLogin }) {
+function Login({ notice, onLogin }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,6 +58,7 @@ function Login({ onLogin }) {
           <p className="subtitle">Only the game host needs this.</p>
         </div>
       </div>
+      {notice && <p className="notice">{notice}</p>}
       <form className="panel stack" onSubmit={submit}>
         <label>
           Password
@@ -108,9 +115,9 @@ function CreateRoom({ session, onCreated, onLogout }) {
   );
 }
 
-function Dashboard({ session, onLeave, onLogout }) {
+function Dashboard({ session, onLeave, onLogout, onGone }) {
   const { token, code } = session;
-  const [room, applyView, connected] = useRoom(code);
+  const [room, applyView, connected] = useRoom(code, onGone);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -123,7 +130,7 @@ function Dashboard({ session, onLeave, onLogout }) {
       .then(applyView)
       .catch((e) => {
         if (e.status === 403) onLogout();
-        else if (e.status === 404) onLeave();
+        else if (e.status === 404) onGone();
         else setError(e.message);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
