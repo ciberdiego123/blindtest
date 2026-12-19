@@ -1,7 +1,7 @@
 # Blind Test backend in Rust
 
 A drop-in replacement for `blindtest-back` (Kotlin): same API, same settings, same frontend.
-It is **not deployed yet**: the `Dockerfile` at the root still builds the Kotlin backend.
+The `Dockerfile` at the root builds this backend together with the frontend.
 
 | File | What it does |
 |---|---|

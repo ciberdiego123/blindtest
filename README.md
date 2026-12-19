@@ -18,7 +18,8 @@ Everything is kept in memory: restarting the server ends all games. That is fine
 
 | Part | Tech | Folder |
 |---|---|---|
-| Backend: game rules, API, live updates | Kotlin, Spring Boot 3, Java 17 | `blindtest-back` |
+| Backend: game rules, API, live updates | Rust, axum ([how to run it](blindtest-back-rs/README.md)) | `blindtest-back-rs` |
+| Previous backend, same API, kept for rollback | Kotlin, Spring Boot 3, Java 17 | `blindtest-back` |
 | Frontend: join page, guest buzzer, host dashboard | Next.js 15 (static export), React 19 | `blindtest-front` |
 
 In production the frontend is built to static files and served **by the backend**, so the whole game is one web service
@@ -78,7 +79,7 @@ cd blindtest-back
 .\gradlew.bat test
 ```
 
-**Production build, without Docker** (what the Dockerfile does):
+**Production build of the Kotlin backend, without Docker**:
 ```powershell
 cd blindtest-front; npm run build; cd ..
 Copy-Item -Recurse blindtest-front\out blindtest-back\src\main\resources\static
